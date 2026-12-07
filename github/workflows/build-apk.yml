@@ -1,0 +1,75 @@
+name: Build and Release AgroMixPro v.8 APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Unzip project archive
+        run: |
+          rm -rf build_src
+          mkdir -p build_src
+          unzip -o "AgroMixPro_v7.3_Update (2).zip" -d build_src
+
+      - name: Locate Android project root
+        id: locate_root
+        run: |
+          if [ -f "build_src/gradlew" ] || [ -d "build_src/app" ]; then
+            echo "project_dir=build_src" >> "$GITHUB_OUTPUT"
+          else
+            FOUND_DIR=$(find build_src -maxdepth 3 -name "app" -type d | head -n 1 | xargs -r dirname)
+            echo "project_dir=${FOUND_DIR:-build_src}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Debug APK
+        working-directory: ${{ steps.locate_root.outputs.project_dir }}
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
+
+      - name: Rename APK with v.8 version
+        run: |
+          APK_PATH=$(find "${{ steps.locate_root.outputs.project_dir }}" -path "*/build/outputs/apk/*/*.apk" | head -n 1)
+          if [ -n "$APK_PATH" ]; then
+            DIR_NAME=$(dirname "$APK_PATH")
+            mv "$APK_PATH" "$DIR_NAME/AgroMixPro-v.8-build-${{ github.run_number }}.apk"
+          fi
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AgroMixPro-v.8-apk
+          path: ${{ steps.locate_root.outputs.project_dir }}/**/build/outputs/apk/**/*.apk
+
+      - name: Publish APK to GitHub Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v8.0-build-${{ github.run_number }}
+          name: AgroMixPro v.8 (Build #${{ github.run_number }})
+          files: ${{ steps.locate_root.outputs.project_dir }}/**/build/outputs/apk/**/*.apk
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
