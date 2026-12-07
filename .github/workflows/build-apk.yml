@@ -26,16 +26,27 @@ jobs:
         run: |
           rm -rf build_src
           mkdir -p build_src
-          unzip -o "AgroMixPro_v7.3_Update (2).zip" -d build_src
+          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+          echo "Using archive: $ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d build_src
+          ls -la build_src
 
       - name: Locate Android project root
         id: locate_root
         run: |
-          if [ -f "build_src/gradlew" ] || [ -d "build_src/app" ]; then
-            echo "project_dir=build_src" >> "$GITHUB_OUTPUT"
+          FOUND_APP=$(find build_src -maxdepth 4 -name "build.gradle*" -o -name "AndroidManifest.xml" | head -n 1)
+          if [ -n "$FOUND_APP" ]; then
+            PROJECT_DIR=$(dirname "$FOUND_APP")
+            if [ "$(basename "$PROJECT_DIR")" = "app" ] || [ "$(basename "$PROJECT_DIR")" = "src" ] || [ "$(basename "$PROJECT_DIR")" = "main" ]; then
+              while [ "$PROJECT_DIR" != "build_src" ] && [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ] && [ ! -d "$PROJECT_DIR/app" ]; do
+                PROJECT_DIR=$(dirname "$PROJECT_DIR")
+              done
+            fi
+            echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+            echo "Detected project_dir: $PROJECT_DIR"
           else
-            FOUND_DIR=$(find build_src -maxdepth 3 -name "app" -type d | head -n 1 | xargs -r dirname)
-            echo "project_dir=${FOUND_DIR:-build_src}" >> "$GITHUB_OUTPUT"
+            echo "project_dir=build_src" >> "$GITHUB_OUTPUT"
+            echo "No Android project files found inside archive!"
           fi
 
       - name: Build Debug APK
